@@ -46,6 +46,7 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--acc);outli
 .empty{color:var(--mute);text-align:center;padding:18px 0}
 .note{font-size:14px;color:var(--mute);margin-top:8px}
 .hide{display:none}
+.tabs{overflow-x:auto}.tabs button{font-size:14px;white-space:nowrap;padding:9px 8px;flex:1 0 auto}
 .calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.calh{text-align:center;font-size:12px;color:var(--mute)}
 .day{min-height:58px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;padding:3px 1px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
 .day.sel{outline:2px solid var(--acc)}.day.tod{border-color:var(--acc);font-weight:800}.day.blank{visibility:hidden}
@@ -60,17 +61,22 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--acc);outli
   <button data-t="sum" class="on">الملخص</button>
   <button data-t="deals">الصفقات</button>
   <button data-t="cal">التقويم</button>
+  <button data-t="mv">إيداع وسحب</button>
+  <button data-t="debt">ليا برا</button>
   <button data-t="acc">الحسابات</button>
 </div>
 <section id="sum"></section>
 <section id="deals" class="hide"></section>
 <section id="cal" class="hide"></section>
+<section id="mv" class="hide"></section>
+<section id="debt" class="hide"></section>
 <section id="acc" class="hide"></section>
 <p class="note">البيانات محفوظة على نفس المتصفح والجهاز بس. خد نسخة احتياطية من تبويب الحسابات.</p>
 </main>
 <script>
 var S={accounts:[],deals:[],transfers:[]},editing=null;
 try{var raw=localStorage.getItem('mt_data');if(raw)S=JSON.parse(raw)}catch(e){}
+S.moves=S.moves||[];S.debts=S.debts||[];
 function save(){try{localStorage.setItem('mt_data',JSON.stringify(S))}catch(e){}}
 function $(id){return document.getElementById(id)}
 function n(v){return parseFloat(v)||0}
@@ -85,7 +91,7 @@ function cls(v){return v>=0?'gain':'loss'}
 function accOpts(sel,blank){return (blank?'<option value="">'+blank+'</option>':'')+S.accounts.map(function(a){return '<option value="'+a.id+'"'+(a.id===sel?' selected':'')+'>'+esc(a.name)+'</option>'}).join('')}
 
 function balance(a){
-  var b=n(a.opening);
+  var b=n(a.opening);S.moves.forEach(function(m){if(m.acc===a.id)b+=m.type==='in'?n(m.amount):-n(m.amount)});
   S.deals.forEach(function(d){
     if(d.sold&&d.sellAcc===a.id)b+=n(d.sell);
     if(d.buyAcc===a.id)b-=n(d.buy)+n(d.extra);
@@ -122,6 +128,8 @@ function renderSum(){
   var tot=0;
   var rows=S.accounts.map(function(a){var b=balance(a);tot+=b;return '<div class="item top"><span>'+esc(a.name)+'</span><b class="'+cls(b)+'">'+f(b)+'</b></div>'}).join('');
   h+='<div class="card" style="margin-top:14px"><h2>رصيد الحسابات</h2>'+(rows||'<div class="empty">ضيف حساباتك من تبويب الحسابات</div>')+(rows?'<div class="item top"><b>الإجمالي</b><b class="'+cls(tot)+'">'+f(tot)+'</b></div>':'')+'</div>';
+  var owed=0;S.debts.forEach(function(x){owed+=n(x.amount)-n(x.paid)});
+  h+='<div class="stat" style="margin-top:14px"><span>الفلوس اللي ليا برا</span><b>'+f(owed)+'</b></div>';
   var sp={};S.deals.forEach(function(d){var k=d.supplier||'بدون مورد';var o=sp[k]=sp[k]||{c:0,paid:0,comm:0,pr:0};var cost=n(d.buy)+n(d.comm)+n(d.extra);o.c++;o.paid+=cost;o.comm+=n(d.comm);if(d.sold)o.pr+=n(d.sell)-cost});
   var sk=Object.keys(sp);
   if(sk.length){h+='<div class="card"><h2>حسب المورد</h2>'+sk.map(function(k){var o=sp[k];return '<div class="item"><div class="top"><b>'+esc(k)+'</b><b class="'+cls(o.pr)+'">ربح '+f(o.pr)+'</b></div><div class="meta">'+o.c+' صفقة — دفعت '+f(o.paid)+' (منها عمولات '+f(o.comm)+')</div></div>'}).join('')+'</div>'}
@@ -187,7 +195,7 @@ function renderAcc(){
 }
 function addAcc(){var nm=$('a_name').value.trim();if(!nm){alert('اكتب اسم الحساب');return}S.accounts.push({id:uid(),name:nm,opening:n($('a_open').value)});save();renderAll()}
 function delAcc(id){
-  var used=S.deals.some(function(d){return d.buyAcc===id||d.sellAcc===id||d.commAcc===id})||S.transfers.some(function(t){return t.from===id||t.to===id});
+  var used=S.deals.some(function(d){return d.buyAcc===id||d.sellAcc===id||d.commAcc===id})||S.transfers.some(function(t){return t.from===id||t.to===id})||S.moves.some(function(m){return m.acc===id});
   if(used){alert('الحساب ده عليه حركات، امسح الحركات الأول');return}
   if(confirm('تحذف الحساب؟')){S.accounts=S.accounts.filter(function(a){return a.id!==id});save();renderAll()}}
 function addTr(){var a=n($('t_amt').value),fr=$('t_from').value,to=$('t_to').value;
@@ -196,7 +204,7 @@ function addTr(){var a=n($('t_amt').value),fr=$('t_from').value,to=$('t_to').val
 function delTr(id){S.transfers=S.transfers.filter(function(t){return t.id!==id});save();renderAll()}
 function exportData(){var b=$('bk');b.classList.remove('hide');b.value=JSON.stringify(S);b.select()}
 function importData(){var b=$('bk');if(b.classList.contains('hide')||!b.value.trim()){b.classList.remove('hide');b.value='';b.placeholder='الصق النسخة هنا وبعدين دوس استرجاع تاني';return}
-  try{var x=JSON.parse(b.value);if(x.accounts&&x.deals&&x.transfers){S=x;save();renderAll()}else alert('النسخة مش صحيحة')}catch(e){alert('النسخة مش صحيحة')}}
+  try{var x=JSON.parse(b.value);if(x.accounts&&x.deals&&x.transfers){S=x;S.moves=S.moves||[];S.debts=S.debts||[];save();renderAll()}else alert('النسخة مش صحيحة')}catch(e){alert('النسخة مش صحيحة')}}
 
 var cal=new Date();cal.setDate(1);var calSel=today();
 var MN=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
@@ -206,6 +214,7 @@ function events(){var ev={};function add(dt,o){if(!dt)return;(ev[dt]=ev[dt]||[])
     add(d.date,{k:'b',t:'شراء '+(d.model||'موبايل'),v:-(n(d.buy)+n(d.comm)+n(d.extra)),x:(d.supplier?'المورد: '+d.supplier+' — ':'')+'من '+accName(d.buyAcc)+(n(d.comm)?' — شامل عمولة '+f(n(d.comm)):'')});
     if(d.sold)add(d.sellDate||d.date,{k:'s',t:'بيع '+(d.model||'موبايل'),v:n(d.sell),x:'على '+accName(d.sellAcc)});
   });
+  S.moves.forEach(function(m){add(m.date,{k:'m',t:(m.type==='in'?'إيداع في ':'سحب من ')+accName(m.acc),v:m.type==='in'?n(m.amount):-n(m.amount),x:m.note||''})});
   S.transfers.forEach(function(t){add(t.date,{k:'t',t:'تحويل '+f(n(t.amount))+' من '+accName(t.from)+' إلى '+accName(t.to),v:-n(t.fee),x:n(t.fee)?'رسوم '+f(n(t.fee)):'بدون رسوم'})});
   return ev}
 function calMove(k){cal.setMonth(cal.getMonth()+k);renderCal()}
@@ -225,12 +234,43 @@ function renderCal(){
   }
   h+='</div><div class="legend"><span><span class="bd b">1</span> شراء</span><span><span class="bd s">1</span> بيع</span><span><span class="bd t">1</span> تحويل</span></div></div>';
   var se=ev[calSel]||[];
-  h+='<div class="card"><h2>عمليات يوم '+calSel+'</h2>'+(se.length?se.map(function(o){return '<div class="item"><div class="top"><b>'+esc(o.t)+'</b><b class="'+(o.k==='s'?'gain':'loss')+'">'+(o.v>0?'+':'')+f(o.v)+'</b></div><div class="meta">'+esc(o.x)+'</div></div>'}).join(''):'<div class="empty">مفيش عمليات في اليوم ده</div>')+'</div>';
+  h+='<div class="card"><h2>عمليات يوم '+calSel+'</h2>'+(se.length?se.map(function(o){return '<div class="item"><div class="top"><b>'+esc(o.t)+'</b><b class="'+(o.v>0?'gain':'loss')+'">'+(o.v>0?'+':'')+f(o.v)+'</b></div><div class="meta">'+esc(o.x)+'</div></div>'}).join(''):'<div class="empty">مفيش عمليات في اليوم ده</div>')+'</div>';
   $('cal').innerHTML=h;
 }
-function renderAll(){renderSum();renderDeals();renderCal();renderAcc()}
+var mvF='';
+function renderMv(){
+  if(!S.accounts.length){$('mv').innerHTML='<div class="card empty">ضيف حساب الأول من تبويب الحسابات</div>';return}
+  var h='<div class="card"><h2>تسجيل إيداع أو سحب</h2><div class="grid"><div><label>الحساب</label><select id="m_acc">'+accOpts()+'</select></div><div><label>النوع</label><select id="m_type"><option value="in">إيداع</option><option value="out">سحب</option></select></div><div><label>المبلغ</label><input type="number" inputmode="decimal" id="m_amt"></div><div><label>التاريخ</label><input type="date" id="m_date" value="'+today()+'"></div><div><label>ملاحظة (اختياري)</label><input id="m_note"></div></div><div class="row"><button class="btn" onclick="addMv()">تسجيل</button></div></div>';
+  var rows=S.moves.filter(function(m){return !mvF||m.acc===mvF}),ti=0,to=0;
+  rows.forEach(function(m){if(m.type==='in')ti+=n(m.amount);else to+=n(m.amount)});
+  var list=rows.slice().sort(function(a,b){return a.date<b.date?1:-1}).map(function(m){var inn=m.type==='in';return '<div class="item"><div class="top"><b>'+(inn?'إيداع':'سحب')+' — '+esc(accName(m.acc))+'</b><b class="'+(inn?'gain':'loss')+'">'+(inn?'+':'-')+f(n(m.amount))+'</b></div><div class="meta">'+m.date+(m.note?' — '+esc(m.note):'')+'</div><div class="row" style="margin-top:6px"><button class="btn sm sec" onclick="delMv(\''+m.id+'\')">حذف</button></div></div>'}).join('');
+  h+='<div class="card"><h2>سجل الإيداع والسحب</h2><label>عرض حساب</label><select onchange="mvF=this.value;renderMv()">'+accOpts(mvF,'كل الحسابات')+'</select><div class="meta" style="margin:8px 0">إيداعات: <b class="gain">'+f(ti)+'</b> — سحوبات: <b class="loss">'+f(to)+'</b></div>'+(list||'<div class="empty">لسه مفيش عمليات</div>')+'</div>';
+  $('mv').innerHTML=h;
+}
+function addMv(){var a=n($('m_amt').value);if(!a||a<=0){alert('اكتب المبلغ');return}
+  S.moves.push({id:uid(),acc:$('m_acc').value,type:$('m_type').value,amount:a,date:$('m_date').value||today(),note:$('m_note').value.trim()});save();renderAll()}
+function delMv(id){if(confirm('تحذف العملية دي؟')){S.moves=S.moves.filter(function(m){return m.id!==id});save();renderAll()}}
+
+function renderDebt(){
+  var nm={};S.debts.forEach(function(x){nm[x.who]=1});
+  var h='<div class="card"><h2>فلوس ليا عند ناس</h2><div class="grid"><div><label>عند مين</label><input id="x_who" list="wholist"><datalist id="wholist">'+Object.keys(nm).map(function(k){return '<option value="'+esc(k)+'">'}).join('')+'</datalist></div><div><label>المبلغ</label><input type="number" inputmode="decimal" id="x_amt"></div><div><label>التاريخ</label><input type="date" id="x_date" value="'+today()+'"></div><div><label>ملاحظة (اختياري)</label><input id="x_note"></div></div><div class="row"><button class="btn" onclick="addDebt()">إضافة</button></div><div class="note">القائمة دي للمتابعة بس ومش بتغيّر رصيد أي حساب. لما تستلم الفلوس في حساب، سجّلها إيداع من تبويب إيداع وسحب.</div></div>';
+  var by={},tot=0;S.debts.forEach(function(x){var r=n(x.amount)-n(x.paid);by[x.who]=(by[x.who]||0)+r;tot+=r});
+  var ks=Object.keys(by).filter(function(k){return by[k]>0});
+  h+='<div class="card"><div class="top"><h2>إجمالي اللي ليا برا</h2><b style="font-size:20px">'+f(tot)+'</b></div>'+(ks.map(function(k){return '<div class="item top"><span>'+esc(k)+'</span><b>'+f(by[k])+'</b></div>'}).join('')||'<div class="empty">مفيش فلوس ليك برا</div>')+'</div>';
+  var list=S.debts.slice().sort(function(a,b){return a.date<b.date?1:-1}).map(function(x){var r=n(x.amount)-n(x.paid);
+    return '<div class="item"><div class="top"><b>'+esc(x.who)+'</b>'+(r>0?'<b>'+f(r)+'</b>':'<span class="tag ok">اتسدد</span>')+'</div><div class="meta">'+x.date+' — المبلغ الأصلي '+f(n(x.amount))+(n(x.paid)?' — استلمت '+f(n(x.paid)):'')+(x.note?' — '+esc(x.note):'')+'</div><div class="row" style="margin-top:6px">'+(r>0?'<button class="btn sm sec" onclick="payDebt(\''+x.id+'\')">استلمت</button>':'')+'<button class="btn sm sec" onclick="delDebt(\''+x.id+'\')">حذف</button></div></div>'}).join('');
+  h+='<div class="card"><h2>التفاصيل</h2>'+(list||'<div class="empty">لسه مفيش حاجة</div>')+'</div>';
+  $('debt').innerHTML=h;
+}
+function addDebt(){var w=$('x_who').value.trim(),a=n($('x_amt').value);if(!w||a<=0){alert('اكتب اسم الشخص والمبلغ');return}
+  S.debts.push({id:uid(),who:w,amount:a,paid:0,date:$('x_date').value||today(),note:$('x_note').value.trim()});save();renderAll()}
+function payDebt(id){var x=S.debts.filter(function(d){return d.id===id})[0];if(!x)return;var r=n(x.amount)-n(x.paid);
+  var v=prompt('المبلغ اللي استلمته (المتبقي '+f(r)+')',r);if(v===null)return;v=n(v);if(v<=0)return;x.paid=Math.min(n(x.amount),n(x.paid)+v);save();renderAll()}
+function delDebt(id){if(confirm('تحذف السطر ده؟')){S.debts=S.debts.filter(function(d){return d.id!==id});save();renderAll()}}
+
+function renderAll(){renderSum();renderDeals();renderCal();renderMv();renderDebt();renderAcc()}
 $('tabs').addEventListener('click',function(e){var t=e.target.getAttribute('data-t');if(!t)return;
-  ['sum','deals','cal','acc'].forEach(function(k){$(k).classList.toggle('hide',k!==t)});
+  ['sum','deals','cal','mv','debt','acc'].forEach(function(k){$(k).classList.toggle('hide',k!==t)});
   Array.prototype.forEach.call($('tabs').children,function(b){b.classList.toggle('on',b===e.target)})});
 renderAll();
 </script>
